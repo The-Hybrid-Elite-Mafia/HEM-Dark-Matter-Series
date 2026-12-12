@@ -33,6 +33,8 @@ public:
     // The host gave the editor a new pixel size (window dragged, or another display scale). Same layout, same
     // controls; text is re-baked for the new size at once, the faceplate is redrawn sharp once resizing settles.
     void resize(int width, int height);
+    // The window moved to a screen with another pixel density: redraw at the same host size.
+    void rescale();
 
 private:
     struct Impl;

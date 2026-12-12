@@ -23,9 +23,14 @@ FetchContent_Declare(vst3sdk
     GIT_SUBMODULES base cmake pluginterfaces public.sdk
     GIT_PROGRESS   FALSE)
 FetchContent_MakeAvailable(vst3sdk)
+if(APPLE)
+    # The SDK sets this only inside its own folder; smtg_add_vst3plugin needs it here to add the Mac entry
+    # point (macmain.cpp: bundleEntry / bundleExit, which every Mac VST3 must export).
+    set(public_sdk_SOURCE_DIR "${vst3sdk_SOURCE_DIR}/public.sdk")
+endif()
 
 set(DM_VST3_SOURCES DarkMatterVst3.cpp)
-if(WIN32)
+if(WIN32 OR APPLE)   # faceplate editors (Linux: developer test builds without one)
     list(APPEND DM_VST3_SOURCES "${vst3sdk_SOURCE_DIR}/public.sdk/source/common/pluginview.cpp" "${PROJECT_SOURCE_DIR}/src/plugin/PanelWindow.cpp")
 endif()
 smtg_add_vst3plugin(HemDarkMatter PACKAGE_NAME "HEM Dark Matter" SOURCES_LIST ${DM_VST3_SOURCES})
@@ -36,7 +41,7 @@ target_link_libraries(HemDarkMatter PRIVATE sdk dm_plugin_core)
 if(NOT WIN32 AND NOT APPLE)   # ModuleEntry / ModuleExit (Linux: developer test builds only)
     target_sources(HemDarkMatter PRIVATE "${vst3sdk_SOURCE_DIR}/public.sdk/source/main/linuxmain.cpp")
 endif()
-if(WIN32)
+if(WIN32 OR APPLE)
     target_link_libraries(HemDarkMatter PRIVATE dm_ui)
     # Faceplate art inside the bundle (copied after the build: the SDK's per-file resource rules don't cope
     # with a space in the bundle name under MSBuild).
@@ -71,4 +76,8 @@ target_link_libraries(dm_vst3_hosttest PRIVATE sdk_hosting dm_plugin_core ${CMAK
 add_dependencies(dm_vst3_hosttest HemDarkMatter)
 get_target_property(DM_PKG_PATH HemDarkMatter SMTG_PLUGIN_PACKAGE_PATH)
 add_test(NAME dm_vst3_hosttest COMMAND dm_vst3_hosttest "${DM_PKG_PATH}")
+# macOS: the Audio Unit wrapper parts (one .component per plug-in is made by tools/mac/make-au-components.py).
+if(APPLE)
+    add_subdirectory("${PROJECT_SOURCE_DIR}/au" "${CMAKE_BINARY_DIR}/au")
+endif()
 message(STATUS "[HEM Dark Matter] VST3 bundle enabled (SDK ${vst3sdk_SOURCE_DIR})")

@@ -5,7 +5,14 @@
 # =============================================================================
 cmake_minimum_required(VERSION 3.25)
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" DM_PROJECT_VERSION LIMIT_COUNT 1)   # one version for the plug-ins and the installer
-project(HEMDarkMatterSeries VERSION ${DM_PROJECT_VERSION} LANGUAGES CXX)
+if(CMAKE_HOST_APPLE)
+    # macOS: the plug-ins as one universal binary (Apple silicon + Intel), VST3 + Audio Unit.
+    set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Universal binary: Apple silicon + Intel")
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Oldest macOS the plug-ins run on")
+    project(HEMDarkMatterSeries VERSION ${DM_PROJECT_VERSION} LANGUAGES CXX OBJCXX)
+else()
+    project(HEMDarkMatterSeries VERSION ${DM_PROJECT_VERSION} LANGUAGES CXX)
+endif()
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -24,6 +31,9 @@ if(MSVC)
         /arch:AVX2 /fp:precise /fp:contract
         $<$<CONFIG:Release>:/O2 /Oi /Ot /Gy /Gw>)
     target_compile_definitions(dm_build_flags INTERFACE NOMINMAX WIN32_LEAN_AND_MEAN _USE_MATH_DEFINES)
+elseif(APPLE)
+    # One universal binary: no x86-only flags (the compiler vectorises for each slice).
+    target_compile_options(dm_build_flags INTERFACE -Wall -Wextra $<$<CONFIG:Release>:-O2>)
 else()
     target_compile_options(dm_build_flags INTERFACE -Wall -Wextra -mavx2 -mfma $<$<CONFIG:Release>:-O2>)
 endif()
@@ -69,6 +79,8 @@ set(HC_UI_SRC third_party/hc_ui/src/StbImpl.cpp third_party/hc_ui/src/Image.cpp 
     third_party/hc_ui/src/Renderer.cpp)
 if(WIN32)
     list(APPEND HC_UI_SRC third_party/hc_ui/src/GlWindow.cpp)
+elseif(APPLE)
+    list(APPEND HC_UI_SRC third_party/hc_ui/src/GlWindowMac.mm)   # NSView + NSOpenGLContext (plug-in editors)
 endif()
 add_library(hc_ui STATIC ${HC_UI_SRC})
 target_include_directories(hc_ui PUBLIC third_party/hc_ui/include)
@@ -78,6 +90,8 @@ if(WIN32)
     target_compile_definitions(hc_ui PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN PRIVATE UNICODE _UNICODE)   # as in Hybrid Core
     target_compile_options(hc_ui PRIVATE /utf-8 /Zc:__cplusplus)
     target_link_libraries(hc_ui PUBLIC opengl32 user32 gdi32 shell32)
+elseif(APPLE)
+    target_link_libraries(hc_ui PUBLIC "-framework Cocoa" "-framework OpenGL" "-framework QuartzCore")
 else()
     target_link_libraries(hc_ui PUBLIC /usr/lib/x86_64-linux-gnu/libGL.so.1 /usr/lib/x86_64-linux-gnu/libEGL.so.1)
 endif()
@@ -97,10 +111,12 @@ add_library(dm_ui STATIC src/ui/PanelView.cpp)
 target_include_directories(dm_ui PUBLIC include)
 target_link_libraries(dm_ui PUBLIC dm_ui_core hc_ui)
 
-add_executable(dm_faceplate_snapshot tools/faceplate_snapshot/main.cpp)
-target_link_libraries(dm_faceplate_snapshot PRIVATE dm_ui)
-add_custom_command(TARGET dm_faceplate_snapshot POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:dm_faceplate_snapshot>/assets)
+if(NOT APPLE)   # Windows: hidden GL window; Linux: headless EGL (the Mac build is the plug-ins only)
+    add_executable(dm_faceplate_snapshot tools/faceplate_snapshot/main.cpp)
+    target_link_libraries(dm_faceplate_snapshot PRIVATE dm_ui)
+    add_custom_command(TARGET dm_faceplate_snapshot POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:dm_faceplate_snapshot>/assets)
+endif()
 
 # ---- Tests ---------------------------------------------------------------------------------------------
 enable_testing()

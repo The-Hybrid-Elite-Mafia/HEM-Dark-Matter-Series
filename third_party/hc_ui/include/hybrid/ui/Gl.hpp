@@ -4,7 +4,12 @@
 //  GL 1.1 entry points come from opengl32.lib; everything newer is fetched with
 //  wglGetProcAddress after a context is current. Only what the UI uses is declared.
 // =============================================================================
-#if defined(_WIN32)
+#if defined(__APPLE__)
+// macOS (plug-in faceplates): the system OpenGL framework exports every GL 3.3 core entry point
+// directly (GL 4.1 core context), so nothing is loaded at run time.
+#define GL_SILENCE_DEPRECATION 1
+#include <OpenGL/gl3.h>
+#elif defined(_WIN32)
 #include <windows.h>
 #include <GL/gl.h>
 #else
@@ -150,9 +155,15 @@ inline constexpr int kWglContextCoreProfile  = 0x0001;
     X(void, glFramebufferTexture2D, (GLenum, GLenum, GLenum, GLuint, GLint))                             \
     X(void, glUniform1f, (GLint, GLfloat))
 
+#if defined(__APPLE__)
+#define HC_GL_USING(ret, name, args) using ::name;
+HC_GL_FUNCS(HC_GL_USING)
+#undef HC_GL_USING
+#else
 #define HC_GL_DECLARE(ret, name, args) using PFN_##name = ret(APIENTRY*) args; extern PFN_##name name;
 HC_GL_FUNCS(HC_GL_DECLARE)
 #undef HC_GL_DECLARE
+#endif
 
 #if defined(_WIN32)
 using PFN_wglCreateContextAttribsARB = HGLRC(WINAPI*)(HDC, HGLRC, const int*);

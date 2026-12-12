@@ -43,11 +43,17 @@ public:
 #if DM_HAS_SSE
         saved_ = _mm_getcsr();
         _mm_setcsr(saved_ | 0x8040u);
+#elif defined(__aarch64__)
+        // Apple silicon: the FZ bit (24) of the floating-point control register.
+        saved64_ = __builtin_arm_rsr64("fpcr");
+        __builtin_arm_wsr64("fpcr", saved64_ | (1ull << 24));
 #endif
     }
     ~ScopedNoDenormals() {
 #if DM_HAS_SSE
         _mm_setcsr(saved_);
+#elif defined(__aarch64__)
+        __builtin_arm_wsr64("fpcr", saved64_);
 #endif
     }
     ScopedNoDenormals(const ScopedNoDenormals&) = delete;
@@ -55,6 +61,7 @@ public:
 
 private:
     unsigned saved_ = 0;
+    [[maybe_unused]] unsigned long long saved64_ = 0;
 };
 
 // Deterministic white-noise source (no allocation, no std::random state on the audio thread).

@@ -26,11 +26,12 @@
 #include "public.sdk/source/vst/vstaudioeffect.h"
 #include "public.sdk/source/vst/vsteditcontroller.h"
 
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__APPLE__)
+#define DM_HAS_EDITOR 1   // faceplates: Windows and macOS (Linux builds are developer test builds without one)
 #include "dm/plugin/PanelWindow.hpp"
 #include "public.sdk/source/common/pluginview.h"
+#include "PluginPlatform.hpp"
 #include "ScalableView.hpp"
-#include <windows.h>
 #endif
 
 #include <algorithm>
@@ -306,17 +307,7 @@ private:
 
 class Controller;
 
-#if defined(_WIN32)
-// The bundle's Resources folder: <bundle>/Contents/x86_64-win/<dll> -> <bundle>/Contents/Resources.
-std::filesystem::path bundleResources() {
-    HMODULE m = nullptr;
-    ::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                         reinterpret_cast<LPCWSTR>(&bundleResources), &m);
-    wchar_t buf[MAX_PATH * 4];
-    const DWORD n = ::GetModuleFileNameW(m, buf, static_cast<DWORD>(std::size(buf)));
-    return std::filesystem::path(std::wstring(buf, n)).parent_path().parent_path() / "Resources";
-}
-
+#if DM_HAS_EDITOR
 // The editor: an OpenGL child window inside the host's window. It follows the host's display scaling and
 // can be resized; the faceplate keeps its shape (see ScalableView.hpp).
 class View final : public vst3view::ScalableView {
@@ -324,12 +315,12 @@ public:
     View(const ui::PanelDef& def, ui::PanelBinding& binding)
         : ScalableView(base(def, true), base(def, false), plugin::PanelWindow::defaultScale(def)), def_(def), binding_(binding) {}
     tresult PLUGIN_API isPlatformTypeSupported(FIDString type) SMTG_OVERRIDE {
-        return std::strcmp(type, kPlatformTypeHWND) == 0 ? kResultTrue : kResultFalse;
+        return std::strcmp(type, vst3view::kNativeViewType) == 0 ? kResultTrue : kResultFalse;
     }
     void attachedToParent() SMTG_OVERRIDE {
         std::string err;
-        if (!window_.open(systemWindow, def_, binding_, bundleResources(), scale(), &err))
-            ::OutputDebugStringA(("HEM Dark Matter: faceplate failed: " + err + "\n").c_str());
+        if (!window_.open(systemWindow, def_, binding_, vst3view::bundleResources(), scale(), &err))
+            vst3view::logLine("HEM Dark Matter: faceplate failed: " + err);
         else
             window_.resize(rect.getWidth(), rect.getHeight());   // exactly the size the host was given
     }
@@ -394,7 +385,7 @@ public:
     }
 
     IPlugView* PLUGIN_API createView(FIDString name) SMTG_OVERRIDE {
-#if defined(_WIN32)
+#if DM_HAS_EDITOR
         if (name && std::strcmp(name, Vst::ViewType::kEditor) == 0 && binding_) return new View(def_, *binding_);
 #else
         (void)name;
